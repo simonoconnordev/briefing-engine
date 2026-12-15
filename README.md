@@ -1,10 +1,41 @@
 # briefing-engine
 
-A multi-user news-ingestion and LLM-scoring service: it fetches feeds politely, deduplicates articles, scores them against each user's own rubric with Claude, and delivers a daily briefing by email (signed webhooks are planned for stage 3).
+A news service for more than one reader. It fetches feeds, removes duplicate articles, has Claude score each one against the reader's own rubric, and emails a daily briefing of the articles that pass the reader's threshold.
 
-**Status: checkpoint 1.3 built, and stage 2 built locally (the REST API, per-user schedules, one container image). The AWS half (Terraform for demo mode, SES email) ran end to end on 16 November 2026: a new user signed up through the API and received a scored and written briefing by email, and the demo was then taken down. Since then, each merge to `main` deploys through GitHub Actions once I approve it. See [infra/README.md](infra/README.md). Checkpoint 1.4, a seven-day shadow run beside Horizon, starts on 20 November 2026.** Five feeds and one profile; a Postgres job queue with retries, leases and dead letters; polite fetching (per-host spacing, `Retry-After`, conditional GET); Claude Haiku scores each article against the rubric, and Claude Sonnet writes the briefing's headline, introduction and a short paragraph per item; a cost ledger; one email per day however often a run is repeated (see "When something fails" for the one crash that can send it twice); and a local page for marking what was worth reading. A script runs it daily from Windows Task Scheduler. The design and the remaining checkpoints are in [docs/plan.md](docs/plan.md).
+## Status
 
-Planned stack: Python, FastAPI, PostgreSQL, a Postgres-backed job queue and worker, Docker, GitHub Actions, AWS (ECS Fargate, RDS), Anthropic API.
+- **Built:** the daily briefing, the REST API, per-user schedules, and one container image that runs both the API and the worker.
+- **Deployed once:** the AWS demo ran end to end on 16 November 2026. A new user signed up through the API and received a scored and written briefing by email. The demo was then taken down. Since then, each merge to `main` deploys through GitHub Actions once I approve it. See [infra/README.md](infra/README.md).
+- **Not done yet:** checkpoint 1.4, which is a seven-day run beside Horizon and an evaluation of Haiku against Sonnet as the scorer. After that come SES production access, CloudWatch alarms, and stage 3 (enforced budgets, signed webhooks and a load test). The design and the remaining checkpoints are in [docs/plan.md](docs/plan.md).
+
+## How it works
+
+```mermaid
+flowchart LR
+    feeds[Feeds] --> fetch[Fetch]
+    fetch --> dedupe[Deduplicate]
+    dedupe --> score["Score<br/>Claude Haiku"]
+    score --> pick[Select]
+    pick --> write["Write up<br/>Claude Sonnet"]
+    write --> send[Email]
+```
+
+- **Fetching:** requests to one host are spaced apart, `Retry-After` is obeyed, and a feed that hasn't changed answers `304 Not Modified`.
+- **Job queue:** a Postgres table with retries, leases and dead letters. There is no separate queue service.
+- **Scoring and writing:** Claude Haiku scores each article against the rubric and returns structured output. Articles that pass the reader's threshold are selected, and Claude Sonnet writes the headline, the introduction and a short paragraph for each one.
+- **Cost:** every model call is recorded in a ledger. A typical day costs about 2 to 3 cents.
+- **Repeat runs:** running the same day again makes no model calls and sends no second email.
+- **Feedback:** a local page for marking what was worth reading. Those marks are what the rubric is edited from.
+
+**Stack:** Python, FastAPI, PostgreSQL, Docker, Terraform, GitHub Actions, AWS (ECS Fargate, RDS, SES) and the Anthropic API.
+
+I built this with Claude Code. I ran the account and deployment steps myself and approved each cloud change.
+
+## What a briefing looks like
+
+The first briefing sent from AWS, on 16 November 2026:
+
+<img src="docs/images/first-aws-briefing.webp" alt="The top of a briefing email: a headline, a short introduction, then scored articles with a paragraph each" width="520">
 
 ## Read the write-up
 
